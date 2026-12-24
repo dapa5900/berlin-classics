@@ -307,3 +307,44 @@ class TestBabylonYearExtraction:
 
         assert extract_production_year("Film GB USA 1968 R: X 1999 Min") == 1968
         assert extract_production_year("Film 1999 Min, R: X") is None
+
+
+class TestBestOfCinemaLinkFilter:
+    """Movie-link detection: exclusion list only, no character heuristic.
+
+    The old "_" -or-digit heuristic silently dropped plain slugs like
+    /drive, so that movie never made it into the newsletter.
+    """
+
+    def _scraper(self):
+        from scrapers.bestofcinema import BestOfCinemaScraper
+
+        return BestOfCinemaScraper(
+            cinema_name="Best of Cinema", url="https://www.bestofcinema.de/"
+        )
+
+    def test_plain_slug_link_accepted(self):
+        assert self._scraper()._is_movie_link("/drive")
+
+    def test_underscored_slug_accepted(self):
+        assert self._scraper()._is_movie_link("/bang_boom_bang-ein_todsicheres_ding")
+
+    def test_numeric_slug_accepted(self):
+        assert self._scraper()._is_movie_link("/legend_10398")
+
+    def test_excluded_paths_rejected(self):
+        scraper = self._scraper()
+        for href in [
+            "/",
+            "/index.html",
+            "/kinobetreiber",
+            "/bisherige_filme",
+            "/impressum",
+            "/datenschutz",
+        ]:
+            assert scraper._is_movie_link(href) is False, href
+
+    def test_anchors_and_protocol_relative_rejected(self):
+        scraper = self._scraper()
+        assert scraper._is_movie_link("/city_of_god#kinofinder") is False
+        assert scraper._is_movie_link("//assets.pinterest.com/x") is False

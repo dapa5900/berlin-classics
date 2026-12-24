@@ -7,6 +7,29 @@ from scrapers.base import BaseScraper, Screening
 logger = logging.getLogger(__name__)
 
 
+def parse_boc_date(date_str: str | None) -> datetime | None:
+    """Parse a Best of Cinema subpage date like '01.06.27' or '05.01.2027'.
+
+    The site switched from 4-digit to 2-digit years; both are accepted,
+    2-digit years resolve to 2000+ (event screenings are current/future).
+    Returns None when unparseable — callers must skip the movie, never
+    fabricate a date (a datetime.now() fallback once made every entry
+    permanently "new": screening keys carry the scrape timestamp).
+    """
+    if not date_str:
+        return None
+    match = re.search(r"(\d{1,2})\.(\d{1,2})\.(\d{2,4})", date_str)
+    if not match:
+        return None
+    day, month, year = (int(part) for part in match.groups())
+    if year < 100:
+        year += 2000
+    try:
+        return datetime(year, month, day)
+    except ValueError:
+        return None
+
+
 class BestOfCinemaScraper(BaseScraper):
     def __init__(
         self,
@@ -63,8 +86,8 @@ class BestOfCinemaScraper(BaseScraper):
             return False
         if href in ["/", "/index.html"]:
             return False
-        if "_" not in href and not any(c.isdigit() for c in href):
-            return False
+        # No character heuristic here: plain slugs like "/drive" are real
+        # movies. Junk links die later on the missing-date skip.
         return True
 
     async def _fetch_movie_info(self, url: str):
@@ -94,25 +117,14 @@ class BestOfCinemaScraper(BaseScraper):
         if poster_img:
             poster_url = poster_img.get("data-src") or poster_img.get("src")
 
-        date_str = None
         date_elem = soup.select_one(".detail_headline p b")
-        if date_elem:
-            date_str = date_elem.get_text(strip=True)
+        date_str = date_elem.get_text(strip=True) if date_elem else None
 
-        screening_date = None
-        if date_str:
-            match = re.search(r"(\d{2})\.(\d{2})\.(\d{4})", date_str)
-            if match:
-                day, month, full_year = match.groups()
-                full_year = int(full_year)
-                try:
-                    screening_date = datetime.strptime(
-                        f"{day}.{month}.{full_year}", "%d.%m.%Y"
-                    )
-                except ValueError:
-                    screening_date = datetime.now()
-
+        screening_date = parse_boc_date(date_str)
         if not screening_date:
-            screening_date = datetime.now()
+            logger.warning(
+                f"Best of Cinema: no parseable date ({date_str!r}) for {url}, skipping"
+            )
+            return None
 
         return movie_title, year, poster_url, screening_date, runtime

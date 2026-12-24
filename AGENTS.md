@@ -4,7 +4,7 @@
 
 ```powershell
 venv\Scripts\activate.ps1                            # activate venv
-venv\Scripts\python.exe -m pytest tests/ -v           # 86 sync tests, no external deps
+venv\Scripts\python.exe -m pytest tests/ -v           # 97 sync tests, no external deps
 ruff check .                                          # lint (no config file = defaults)
 ```
 
@@ -65,7 +65,7 @@ scrape → cache/screenings.json → title filters → TMDB enrich → filter_no
 
 - **Babylon**: HTTP GET to `/programm`. Each `.mix` `<li>` has `cat-*` CSS class. `_strip_festival_prefix` auto-detects festival sections. Uses `.right-mix .mix-title`, `.mix-introtext` (year via `extract_production_year`, original via `[...]`), `.right-mix .runtime`. **Year pitfall**: `strip_title_from_intro` must remove the title from the intro BEFORE year extraction, else title-borne years win (e.g. "2001" from "2001: A Space Odyssey" → production_year 2001 instead of 1968); it normalizes `\xa0` (non-breaking space) because intro and title differ there. Date has no year → `resolve_screening_date` assumes current year, rolls to next year if in the past; unparseable dates log a warning and fall back to today 20:00.
 - **Zoo Palast**: Playwright-based. Intercepts API JSON from `premiumkino.de/program` via network listener. Also scrapes `/specials/filmklassiker` to set `skip_year_filter=True`. Chromium only launches when a Zoo scrape is actually requested (`_needs_browser`); pure-HTTP runs skip it.
-- **Best of Cinema**: Fetches each movie subpage. `Produktionsjahr:` and `Laufflänge` regex. **Date regex**: uses `(\d{2})\.(\d{2})\.(\d{4})` — do NOT use `(\d{2})` for year.
+- **Best of Cinema**: Fetches each movie subpage. `Produktionsjahr:` and `Laufflänge` regex. **Date**: subpages show `DD.MM.YY` (site switched from YYYY, e.g. `01.06.27`) — `parse_boc_date` accepts 2–4-digit years (YY → 2000+YY) and unpadded day/month; unparseable → movie skipped with warning, **never** `datetime.now()` (a now()-fallback made every entry permanently "new": screening keys carry the scrape timestamp). `_is_movie_link` uses the exclusion list only — a `_`/digit heuristic once dropped plain slugs like `/drive`.
 - **Open Air Kino**: No `production_year` or `runtime`. Date in `div.meta_kino` previous sibling of `<article>`, uses `[\w.]+` for abbreviated German months. Multi-cinema aggregator — sets `venue_name`. Missing year part → current year + same past-date rollover as Babylon (`resolve_openair_date`); unparseable dates are skipped with a warning, never `datetime.now()`.
 - **Filmrausch**: HTTP-only (no Playwright). Parses embedded `<script id="programm-script-config-js-extra">` JSON (`filmrausch_php_vars.cached_data`). Strips `SPECIAL:`, `Klimareihe:`, `OPEN AIR:`, `OFFENE LEINWAND:`, `REEL LOVE:`, `MONDO VIDEO` prefixes via loop. Dates from `isoFull` are timezone-aware. Backend = Kinoheld.
 
@@ -113,7 +113,7 @@ Fallback main search: BOTH `de-DE` + `en-US`, deduplicated by TMDB ID.
 
 ## Test quirks
 
-- All 86 tests synchronous, no external dependencies.
+- All 97 tests synchronous, no external dependencies.
 - `conftest.py` provides `tmdb_service` (fake API key), `sample_screenings` (3 fixtures), `config_file` (tmp_path YAML), `filmrausch_embedded_json` fixture.
 - No tests exercise the actual TMDB API — mocking needed for integration tests.
 
