@@ -192,3 +192,86 @@ class TestNewsletterGenerator:
         assert html.index("cinema-title") < html.index("The Godfather")
         assert html.index(">Babylon <") < html.index(">Zoo Palast <")
         assert "Pulp Fiction" in html
+
+    def test_cards_carry_data_date_for_client_filter(self, sample_screenings):
+        html = self.generator.generate(
+            screenings=sample_screenings,
+            output_path=None,
+            threshold_year=2010,
+            cinema_config={"cinemas": []},
+        )
+        # Every card exposes its ISO date so the page JS can hide past days
+        # client-side (Blade Runner 2049 is filtered by the year threshold).
+        assert '<article class="screening-card" data-date="2026-05-20">' in html
+        assert '<article class="screening-card" data-date="2026-05-21">' in html
+        assert "hidePastScreenings" in html
+
+
+class TestFilterFuture:
+    """_filter_future keeps only screenings from today onwards (date-only)."""
+
+    def test_past_day_dropped_today_and_future_kept(self):
+        from datetime import datetime, timedelta
+
+        from main import _filter_future
+        from scrapers.base import Screening
+
+        now = datetime(2026, 12, 24, 22, 0)
+        screenings = [
+            Screening(
+                cinema_name="Babylon",
+                movie_title="Yesterday",
+                date=now - timedelta(days=1),
+                year=1972,
+            ),
+            Screening(
+                cinema_name="Babylon",
+                movie_title="Today",
+                date=now,
+                year=1972,
+            ),
+            Screening(
+                cinema_name="Babylon",
+                movie_title="Tomorrow",
+                date=now + timedelta(days=1),
+                year=1972,
+            ),
+        ]
+        result = _filter_future(screenings, now.date())
+        assert [s.movie_title for s in result] == ["Today", "Tomorrow"]
+
+    def test_earlier_time_today_stays_visible(self):
+        # Date-only comparison: a screening earlier today is NOT dropped.
+        from datetime import datetime
+
+        from main import _filter_future
+        from scrapers.base import Screening
+
+        screenings = [
+            Screening(
+                cinema_name="Babylon",
+                movie_title="Morning Show",
+                date=datetime(2026, 12, 24, 10, 0),
+                year=1972,
+            ),
+        ]
+        result = _filter_future(screenings, datetime(2026, 12, 24, 22, 0).date())
+        assert len(result) == 1
+
+    def test_timezone_aware_dates_handled(self):
+        # Kinoheld dates are tz-aware; comparison must not raise.
+        from datetime import datetime, timezone
+
+        from main import _filter_future
+        from scrapers.base import Screening
+
+        screenings = [
+            Screening(
+                cinema_name="Zoo Palast",
+                movie_title="Future Show",
+                date=datetime(2026, 12, 25, 20, 0, tzinfo=timezone.utc),
+                year=1972,
+            ),
+        ]
+        result = _filter_future(screenings, datetime(2026, 12, 24).date())
+        assert len(result) == 1

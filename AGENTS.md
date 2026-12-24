@@ -4,7 +4,7 @@
 
 ```powershell
 venv\Scripts\activate.ps1                            # activate venv
-venv\Scripts\python.exe -m pytest tests/ -v           # 46 sync tests, no external deps
+venv\Scripts\python.exe -m pytest tests/ -v           # 86 sync tests, no external deps
 ruff check .                                          # lint (no config file = defaults)
 ```
 
@@ -41,7 +41,7 @@ All `.bat` files delegate to `scripts\run_timed.bat` which activates venv, runs 
 ## Pipeline
 
 ```
-scrape → cache/screenings.json → title filters → TMDB enrich → filter_no_tmdb → cache/screenings_enriched.json → year filter → new-flags → newsletter → snapshot
+scrape → cache/screenings.json → title filters → TMDB enrich → filter_no_tmdb → cache/screenings_enriched.json → year filter → future filter (render) → new-flags → newsletter → snapshot
 ```
 
 - **Raw cache** (`cache/screenings.json`): scraper output before TMDB.
@@ -59,6 +59,7 @@ scrape → cache/screenings.json → title filters → TMDB enrich → filter_no
 - Template groups by `cinema_name` (grouping pre-built as `grouped_screenings` in `services/newsletter.py`, incl. `maps_url` per section). `venue_name` is only the GCal/`data-cinema` label (Open Air sets it per venue, section stays "Open Air Cinema").
 - `locale.setlocale(locale.LC_TIME, "de_DE.UTF-8")` at module level in `services/newsletter.py` — breaks if locale unavailable.
 - **Timezone pitfall**: Kinoheld dates (`datetime.fromisoformat`) are timezone-aware; other scrapers produce naive datetimes. Sort must use `.replace(tzinfo=None)` — see `main.py:446`.
+- **Past-days filter**: `_filter_future()` (main.py) drops screenings with `date.date() < heute` (reiner Tag-Vergleich, keine Uhrzeit/Zeitzone) am Anfang von `_render_newsletter` — vor `rendered_names`, `apply_new_flags`, `generate` und `save_snapshot`, damit Footer + Snapshot konsistent bleiben. Zusätzlich blendet das Template-JS `hidePastScreenings()` beim Laden Karten mit `data-date < heute` aus und verbirgt Kinosektionen ohne sichtbare Karte — die nur wöchentlich neu deployed Seite bleibt so auch an Tagen ohne Lauf aktuell.
 
 ## Scraper gotchas
 
@@ -112,7 +113,7 @@ Fallback main search: BOTH `de-DE` + `en-US`, deduplicated by TMDB ID.
 
 ## Test quirks
 
-- All 69 tests synchronous, no external dependencies.
+- All 86 tests synchronous, no external dependencies.
 - `conftest.py` provides `tmdb_service` (fake API key), `sample_screenings` (3 fixtures), `config_file` (tmp_path YAML), `filmrausch_embedded_json` fixture.
 - No tests exercise the actual TMDB API — mocking needed for integration tests.
 

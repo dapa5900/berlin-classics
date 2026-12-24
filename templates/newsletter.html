@@ -488,7 +488,7 @@
                 
                     <div class="cinema-screenings" style="display: none;">
                     {% for screening in group.screenings %}
-                        <article class="screening-card{% if screening.is_new %} is-new{% endif %}">
+                        <article class="screening-card{% if screening.is_new %} is-new{% endif %}" data-date="{{ screening.date.strftime('%Y-%m-%d') }}">
                             <div class="card-header">
                                 <div class="card-header-left">
                                     <button type="button" class="gcal-btn" title="In Google Kalender speichern" onclick="addSingleToGCal(this)"
@@ -696,6 +696,43 @@
         function addSingleToGCal(button) {
             window.open(toGCalUrl(collectEvent(button)), '_blank', 'noopener');
         }
+
+        // Vergangene Tage ausblenden: Die Seite wird nur woechentlich neu
+        // deployed, Karten frueherer Tage duerfen also nicht sichtbar bleiben.
+        // Reiner Tag-Vergleich (lokale Zeit, ISO-String), keine Uhrzeit.
+        function hidePastScreenings() {
+            var now = new Date();
+            var month = now.getMonth() + 1;
+            var day = now.getDate();
+            var todayStr = now.getFullYear() + '-' +
+                (month < 10 ? '0' : '') + month + '-' +
+                (day < 10 ? '0' : '') + day;
+
+            var cards = document.querySelectorAll('.screening-card[data-date]');
+            for (var i = 0; i < cards.length; i++) {
+                if (cards[i].dataset.date < todayStr) {
+                    cards[i].style.display = 'none';
+                }
+            }
+
+            // Kinosektionen ohne sichtbare Karte komplett verbergen
+            var sections = document.querySelectorAll('.cinema-section');
+            for (var j = 0; j < sections.length; j++) {
+                var visibleCards = sections[j].querySelectorAll('.screening-card[data-date]');
+                var anyVisible = false;
+                for (var k = 0; k < visibleCards.length; k++) {
+                    if (visibleCards[k].style.display !== 'none') {
+                        anyVisible = true;
+                        break;
+                    }
+                }
+                if (!anyVisible) {
+                    sections[j].style.display = 'none';
+                }
+            }
+        }
+
+        hidePastScreenings();
     </script>
 </body>
 </html>

@@ -3,7 +3,7 @@ import asyncio
 import json
 import logging
 import os
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Optional
 
@@ -414,14 +414,33 @@ def _apply_year_filter(
     ]
 
 
+def _filter_future(screenings: list[Screening], today: date) -> list[Screening]:
+    """Drop screenings whose day lies before `today` (date-only comparison).
+
+    Applied at render time so the newsletter never contains past days. The
+    page is only redeployed weekly, so the template JS additionally hides
+    past cards client-side to keep the live site current between runs.
+    """
+    return [
+        s for s in screenings
+        if s.date.replace(tzinfo=None).date() >= today
+    ]
+
+
 def _render_newsletter(
     screenings: list[Screening], config: dict, threshold_year: int
-) -> None:
+) -> int:
     output_config = config.get("output", {})
     output_dir = output_config.get("directory", "output")
     filename_template = output_config.get("filename_template", "newsletter_{date}.html")
+    now = datetime.now()
+    today = now.strftime("%Y-%m-%d")
+    filtered = _filter_future(screenings, now.date())
+    dropped = len(screenings) - len(filtered)
+    if dropped:
+        logger.info(f"Filtered {dropped} screenings from past days (before {today})")
+    screenings = filtered
     _cleanup_old_newsletters(output_dir)
-    today = datetime.now().strftime("%Y-%m-%d")
     output_filename = filename_template.format(date=today)
     output_path = Path(output_dir) / output_filename
 
@@ -449,6 +468,7 @@ def _render_newsletter(
         rendered_cinemas=rendered_cinemas,
     )
     save_snapshot(screenings, today)
+    return len(screenings)
 
 
 async def main_async():
@@ -500,8 +520,8 @@ async def main_async():
             return 1
         filtered = _apply_title_filters(enriched, config)
         classical = _apply_year_filter(filtered, threshold)
-        _render_newsletter(classical, config, threshold)
-        logger.info(f"Newsletter generated with {len(classical)} screenings (fast)")
+        count = _render_newsletter(classical, config, threshold)
+        logger.info(f"Newsletter generated with {count} screenings (fast)")
         return 0
 
     all_raw = []
@@ -560,9 +580,9 @@ async def main_async():
 
     classical.sort(key=lambda s: s.date.replace(tzinfo=None))
 
-    _render_newsletter(classical, config, threshold)
+    count = _render_newsletter(classical, config, threshold)
 
-    logger.info(f"Newsletter generated with {len(classical)} screenings")
+    logger.info(f"Newsletter generated with {count} screenings")
     return 0
 
 
